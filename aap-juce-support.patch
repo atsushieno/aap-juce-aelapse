@@ -76,6 +76,81 @@ index 7123520..832ec3b 100644
      )
 +
 +aap_juce_plugin(TARGET ${PROJECT_NAME})
+diff --git a/src/GUI/PluginEditor.cpp b/src/GUI/PluginEditor.cpp
+index b4eca10..69c8227 100644
+--- a/src/GUI/PluginEditor.cpp
++++ b/src/GUI/PluginEditor.cpp
+@@ -23,6 +23,9 @@ PluginEditor::PluginEditor(PluginProcessor &p) :
+     addAndMakeVisible(preset_);
+     addAndMakeVisible(delaySection_);
+     addAndMakeVisible(springsSection_);
++#if JUCE_ANDROID
++    preset_.setComponentToHideDuringMenu(springsSection_.getVisualization());
++#endif
+
+     constexpr auto kWidth  = 720;
+     constexpr auto kHeight = 400;
+diff --git a/src/GUI/PresetComponent.cpp b/src/GUI/PresetComponent.cpp
+index 6486de2..8a62867 100644
+--- a/src/GUI/PresetComponent.cpp
++++ b/src/GUI/PresetComponent.cpp
+@@ -83,9 +83,31 @@ void PresetComponent::buttonClicked(juce::Button *button)
+         popupMenu.addItem(kSaveId, "Save Preset to File...");
+         popupMenu.addItem(kLoadId, "Load Preset from File...");
+
++        auto options =
++            juce::PopupMenu::Options().withTargetComponent(&presetButton_);
++        juce::Component::SafePointer<juce::Component> hiddenComponent;
++#if JUCE_ANDROID
++        // Keep the popup inside the host's embedded editor view.
++        options = options.withParentComponent(getTopLevelComponent());
++
++        // Android composites the spring visualization's OpenGL surface
++        // separately, so hide it while the JUCE popup is visible.
++        if (componentToHideDuringMenu_ != nullptr &&
++            componentToHideDuringMenu_->isVisible()) {
++            hiddenComponent = componentToHideDuringMenu_;
++            hiddenComponent->setVisible(false);
++        }
++#endif
++
+         popupMenu.showMenuAsync(
+-            juce::PopupMenu::Options().withTargetComponent(&presetButton_),
+-            [this](int result) {
++            options,
++            [this, owner = juce::Component::SafePointer<PresetComponent>(this),
++             hiddenComponent](int result) {
++                if (hiddenComponent != nullptr)
++                    hiddenComponent->setVisible(true);
++                if (owner == nullptr)
++                    return;
++
+                 if (result == kDefaultId) {
+                     presetManager_.loadDefault();
+                 } else if (result > kDefaultId &&
+diff --git a/src/GUI/PresetComponent.h b/src/GUI/PresetComponent.h
+index 7791c4e..7ac0354 100644
+--- a/src/GUI/PresetComponent.h
++++ b/src/GUI/PresetComponent.h
+@@ -24,7 +24,18 @@ class PresetComponent : public juce::Component,
+         nextButton_.setColour(colour);
+     }
+
++#if JUCE_ANDROID
++    void setComponentToHideDuringMenu(juce::Component &component)
++    {
++        componentToHideDuringMenu_ = &component;
++    }
++#endif
++
+   private:
++#if JUCE_ANDROID
++    juce::Component::SafePointer<juce::Component> componentToHideDuringMenu_;
++#endif
++
+     void updatePresetName();
+     void presetManagerChanged(PresetManager &presetManager) override;
+     void buttonClicked(juce::Button *button) override;
 diff --git a/src/GUI/SpringsGL.cpp b/src/GUI/SpringsGL.cpp
 index e259fb8..a2ce168 100644
 --- a/src/GUI/SpringsGL.cpp
@@ -92,3 +167,17 @@ index e259fb8..a2ce168 100644
  
  namespace aelapse
  {
+diff --git a/src/GUI/SpringsSection.h b/src/GUI/SpringsSection.h
+index 846218a..d91c8dc 100644
+--- a/src/GUI/SpringsSection.h
++++ b/src/GUI/SpringsSection.h
+@@ -49,5 +49,9 @@ class SpringsSection : public juce::Component
+     void resized() override;
+     void paint(juce::Graphics &g) override;
+
++#if JUCE_ANDROID
++    juce::Component &getVisualization() { return springsGl_; }
++#endif
++
+   private:
+     SliderWithLabel sliders_[kElements.size()];
